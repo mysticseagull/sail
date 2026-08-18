@@ -1,0 +1,19 @@
+sqlsrv:
+    image: 'mcr.microsoft.com/mssql/server:2022-latest'
+    ports:
+        - '${FORWARD_DB_PORT:-1433}:1433'
+    environment:
+        ACCEPT_EULA: 'Y'
+        MSSQL_SA_PASSWORD: '${DB_PASSWORD}'
+        MSSQL_DATABASE: '${DB_DATABASE}'
+    volumes:
+        - 'sail-sqlsrv:/var/opt/mssql'
+        - './vendor/laravel/sail/database/sqlsrv/create-testing-database.sql:/docker-entrypoint-initdb.d/create-testing-database.sql'
+        - './vendor/laravel/sail/database/sqlsrv/entrypoint.sh:/usr/config/entrypoint.sh'
+    entrypoint: ['/bin/bash', '/usr/config/entrypoint.sh']
+    networks:
+        - sail
+    healthcheck:
+        test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+        retries: 10
+        timeout: 5s

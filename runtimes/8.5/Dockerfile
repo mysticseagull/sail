@@ -7,6 +7,7 @@ ARG NODE_VERSION=24
 ARG MYSQL_CLIENT="mysql-client"
 ARG POSTGRES_VERSION=18
 ARG PHP_EXTENSIONS=""
+ARG INSTALL_SQLSRV=false
 
 WORKDIR /var/www/html
 
@@ -83,6 +84,22 @@ RUN if [ -n "$PHP_EXTENSIONS" ]; then \
     && apt-get -y autoremove \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+fi
+
+RUN if [ "$INSTALL_SQLSRV" = "true" ]; then \
+    mkdir -p /usr/share/keyrings \
+    && curl -sSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg \
+    && curl -sSL https://packages.microsoft.com/config/ubuntu/24.04/prod.list > /etc/apt/sources.list.d/mssql-release.list \
+    && apt-get update \
+    && ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc-dev php-pear php8.5-dev \
+    && pecl channel-update pecl.php.net \
+    && yes '' | pecl install sqlsrv-5.13.3 pdo_sqlsrv-5.13.3 \
+    && echo "extension=sqlsrv.so" > /etc/php/8.5/mods-available/sqlsrv.ini \
+    && echo "extension=pdo_sqlsrv.so" > /etc/php/8.5/mods-available/pdo_sqlsrv.ini \
+    && phpenmod -v 8.5 sqlsrv pdo_sqlsrv \
+    && apt-get -y autoremove \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear /tmp/* /var/tmp/*; \
 fi
 
 RUN setcap "cap_net_bind_service=+ep" /usr/bin/php8.5

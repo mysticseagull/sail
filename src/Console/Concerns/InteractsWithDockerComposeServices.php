@@ -28,6 +28,7 @@ trait InteractsWithDockerComposeServices
         'mysql',
         'pgsql',
         'mariadb',
+        'sqlsrv',
         'mongodb',
         'redis',
         'valkey',
@@ -86,6 +87,11 @@ trait InteractsWithDockerComposeServices
             $compose['services']['laravel.test']['build']['args']['MYSQL_CLIENT'] = 'mariadb-client';
         }
 
+        // Prepare the installation of the SQL Server PHP extensions if the sqlsrv service is used...
+        if (in_array('sqlsrv', $services)) {
+            $compose['services']['laravel.test']['build']['args']['INSTALL_SQLSRV'] = true;
+        }
+
         // Adds the new services as dependencies of the laravel.test service...
         if (! array_key_exists('laravel.test', $compose['services'])) {
             $this->warn('Couldn\'t find the laravel.test service. Make sure you add ['.implode(',', $services).'] to the depends_on config.');
@@ -108,7 +114,7 @@ trait InteractsWithDockerComposeServices
         // Merge volumes...
         collect($services)
             ->filter(function ($service) {
-                return in_array($service, ['mysql', 'pgsql', 'mariadb', 'mongodb', 'redis', 'valkey', 'meilisearch', 'typesense', 'minio', 'rustfs', 'rabbitmq']);
+                return in_array($service, ['mysql', 'pgsql', 'mariadb', 'sqlsrv', 'mongodb', 'redis', 'valkey', 'meilisearch', 'typesense', 'minio', 'rustfs', 'rabbitmq']);
             })->filter(function ($service) use ($compose) {
                 return ! array_key_exists($service, $compose['volumes'] ?? []);
             })->each(function ($service) use (&$compose) {
@@ -143,7 +149,8 @@ trait InteractsWithDockerComposeServices
 
         if (in_array('mysql', $services) ||
             in_array('mariadb', $services) ||
-            in_array('pgsql', $services)) {
+            in_array('pgsql', $services) ||
+            in_array('sqlsrv', $services)) {
             $defaults = [
                 '# DB_HOST=127.0.0.1',
                 '# DB_PORT=3306',
@@ -170,10 +177,28 @@ trait InteractsWithDockerComposeServices
             }
 
             $environment = str_replace('DB_HOST=127.0.0.1', "DB_HOST=mariadb", $environment);
+        } elseif (in_array('sqlsrv', $services)) {
+            $environment = preg_replace('/DB_CONNECTION=.*/', 'DB_CONNECTION=sqlsrv', $environment);
+            $environment = str_replace('DB_HOST=127.0.0.1', "DB_HOST=sqlsrv", $environment);
+            $environment = str_replace('DB_PORT=3306', "DB_PORT=1433", $environment);
         }
 
         $environment = str_replace('DB_USERNAME=root', "DB_USERNAME=sail", $environment);
         $environment = preg_replace("/DB_PASSWORD=(.*)/", "DB_PASSWORD=password", $environment);
+
+        // The mssql container's "sa" login requires a password meeting SQL Server's
+        // complexity policy, and the image only bootstraps the "sa" login...
+        if (in_array('sqlsrv', $services)) {
+            $environment = str_replace('DB_USERNAME=sail', 'DB_USERNAME=sa', $environment);
+            $environment = preg_replace('/DB_PASSWORD=(.*)/', 'DB_PASSWORD=Sailpass123!', $environment);
+
+            // The mssql image's TLS certificate is self-signed, so the client must
+            // be told to trust it rather than validate it against a CA. The config
+            // key is commented out by default in a fresh Laravel app...
+            $environment .= "\nDB_TRUST_SERVER_CERTIFICATE=true";
+
+            $this->enableSqlServerCertificateTrust();
+        }
 
         if (in_array('memcached', $services)) {
             $environment = str_replace('MEMCACHED_HOST=127.0.0.1', 'MEMCACHED_HOST=memcached', $environment);
@@ -231,6 +256,30 @@ trait InteractsWithDockerComposeServices
         $environment = str_replace('# PHP_CLI_SERVER_WORKERS=4', 'PHP_CLI_SERVER_WORKERS=4', $environment);
 
         file_put_contents($this->laravel->basePath('.env'), $environment);
+    }
+
+    /**
+     * Uncomment the "trust_server_certificate" sqlsrv config option, which is
+     * commented out by default, so the mssql container's self-signed TLS
+     * certificate is trusted instead of rejected.
+     *
+     * @return void
+     */
+    protected function enableSqlServerCertificateTrust()
+    {
+        if (! file_exists($path = $this->laravel->basePath('config/database.php'))) {
+            return;
+        }
+
+        $config = file_get_contents($path);
+
+        $config = str_replace(
+            "// 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),",
+            "'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),",
+            $config
+        );
+
+        file_put_contents($path, $config);
     }
 
     /**

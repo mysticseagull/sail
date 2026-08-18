@@ -67,7 +67,8 @@ class InstallCommand extends Command
 
         if (in_array('mysql', $services) ||
             in_array('mariadb', $services) ||
-            in_array('pgsql', $services)) {
+            in_array('pgsql', $services) ||
+            in_array('sqlsrv', $services)) {
             $this->components->warn('A database service was installed. Run "artisan migrate" to prepare your database:');
 
             $this->output->writeln('<fg=gray>➜</> <options=bold>./vendor/bin/sail artisan migrate</>');
